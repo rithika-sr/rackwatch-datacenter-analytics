@@ -1,0 +1,25 @@
+# Pipeline behaviour. Deployment details (endpoints, credentials) live in env vars.
+
+backblaze:
+  quarter: Q3_2026
+  # First day processed and how many consecutive days to extract from the quarter.
+  start_date: "2026-07-01"
+  days: 35
+  # SMART attributes kept (raw values). 9 = power-on hours, 194 = temperature (C).
+  smart_attributes: [5, 9, 187, 188, 194, 197, 198]
+
+simulate:
+  seed: 7
+  preventive_inspection_rate: 0.0005   # share of drives with an inspection work order per day
+  firmware_campaign_days: [5, 19]      # day offsets (from start_date) when a model gets new firmware
+  safety_incidents_per_site_day: 0.4
+  malformed_log_rate: 0.03             # share of safety log lines with a broken format
+  scheduled_maintenance_every_days: 30
+
+quality:
+  # Daily failure rate must stay within mean +/- k * stddev of the trailing window.
+  failure_rate_sigma: 3
+  failure_rate_window_days: 30
+  min_history_days: 7
+  min_drive_rows: 100000
+  max_null_rate: 0.0
