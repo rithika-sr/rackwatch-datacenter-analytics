@@ -80,11 +80,10 @@ backfill: ## Backfill rackwatch_daily for START..END (days run in order) and wai
 day: ## Re-run one day through the DAG: make day DT=YYYY-MM-DD
 	$(AIRFLOW) dags trigger rackwatch_daily --run-id manual_$(DT)_$$(date +%s) -c '{"dt": "$(DT)"}'
 
-faults: ## Corrupt DT's curated data (FAULT=failure_spike|duplicates|orphan_work_orders), run the gate
-	$(RUN_PY) rackwatch.ops.inject_fault --dt $(DT) --kind $(FAULT)
-	$(RUN_PY) rackwatch.catalog
-	-$(RUN_PY) rackwatch.quality.gate --dt $(DT)
-	@echo "restore the day with: make day DT=$(DT)"
+faults: ## Run DT through the DAG with a fault (FAULT=failure_spike|duplicates|orphan_work_orders)
+	$(AIRFLOW) dags trigger rackwatch_daily --run-id fault_$(FAULT)_$(DT)_$$(date +%s) \
+		-c '{"dt": "$(DT)", "fault": "$(FAULT)"}'
+	@echo "the dq_gate task should fail and block the load; restore with: make day DT=$(DT)"
 
 dashboards: ## Create the Metabase admin, connect the warehouse and build the dashboards
 	$(RUN_PY) rackwatch.bi.metabase

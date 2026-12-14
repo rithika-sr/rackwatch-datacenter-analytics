@@ -28,7 +28,7 @@ def test_quality_gate_sits_between_lake_and_warehouse(dagbag):
     dag = dagbag.get_dag("rackwatch_daily")
     order = [
         "ensure_warehouse_schema", "land_backblaze", "curate_drive_day", "simulate_ops_sources",
-        "curate_ops_sources", "sync_lake_catalog", "dq_gate", "stage_warehouse",
+        "curate_ops_sources", "inject_fault", "sync_lake_catalog", "dq_gate", "stage_warehouse",
         "load_warehouse", "refresh_marts",
     ]  # fmt: skip
     for upstream, downstream in zip(order, order[1:], strict=False):
@@ -46,3 +46,9 @@ def test_every_task_alerts_on_failure(dagbag):
 
 def test_quality_gate_does_not_retry(dagbag):
     assert dagbag.get_dag("rackwatch_daily").get_task("dq_gate").retries == 0
+
+
+def test_fault_injection_is_off_by_default(dagbag):
+    dag = dagbag.get_dag("rackwatch_daily")
+    assert dag.params["fault"] is None
+    assert "params.fault" in dag.get_task("inject_fault").bash_command

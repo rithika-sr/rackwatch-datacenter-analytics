@@ -3,7 +3,7 @@
 One run processes one business day (``dt``) end to end::
 
     land_backblaze -> curate_drive_day (heavy Spark job) --+
-    simulate_ops_sources -> curate_ops_sources (light) ----+-> sync_lake_catalog
+    simulate_ops_sources -> curate_ops_sources (light) ----+-> [inject_fault] -> sync_lake_catalog
         -> dq_gate -> stage_warehouse -> load_warehouse -> refresh_marts
 
 The quality gate is the only way into the warehouse: if a blocking check fails, the load
@@ -44,7 +44,16 @@ with DAG(
     catchup=False,
     max_active_runs=1,
     default_args=default_args,
-    params={"dt": Param(None, type=["null", "string"], description="Business day YYYY-MM-DD")},
+    params={
+        "dt": Param(None, type=["null", "string"], description="Business day YYYY-MM-DD"),
+        # Game-day testing: corrupt the curated day on purpose to prove the gate blocks it.
+        "fault": Param(
+            None,
+            type=["null", "string"],
+            enum=[None, "failure_spike", "duplicates", "orphan_work_orders"],
+            description="Inject a data fault before the quality gate (testing only)",
+        ),
+    },
     tags=["rackwatch", "batch"],
     doc_md=__doc__,
 ) as dag:
@@ -68,6 +77,15 @@ with DAG(
     curate_ops = BashOperator(
         task_id="curate_ops_sources",
         bash_command=f"python -m rackwatch.etl.ops_sources --dt {DT}",
+    )
+    inject_fault = BashOperator(
+        task_id="inject_fault",
+        bash_command=(
+            "{% if params.fault %}"
+            f"python -m rackwatch.ops.inject_fault --dt {DT} --kind {{{{ params.fault }}}}"
+            "{% else %}echo 'no fault requested'{% endif %}"
+        ),
+        retries=0,
     )
     sync_catalog = BashOperator(
         task_id="sync_lake_catalog",
@@ -96,5 +114,5 @@ with DAG(
     )
 
     gate = dq_gate(DT, "{{ run_id }}")
-    ensure_schema >> land >> curate_drives >> simulate >> curate_ops >> sync_catalog
+    ensure_schema >> land >> curate_drives >> simulate >> curate_ops >> inject_fault >> sync_catalog
     sync_catalog >> gate >> stage >> load >> marts
