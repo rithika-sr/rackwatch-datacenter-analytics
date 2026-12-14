@@ -35,3 +35,53 @@ jobs:
       - run: uv sync --frozen
       - name: Unit tests
         run: uv run pytest
+
+  warehouse:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+      - run: uv sync --frozen
+      - name: Create warehouse roles (same as docker/postgres/init.sql)
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -f docker/postgres/init.sql
+      - name: Warehouse SQL integration tests
+        env:
+          WAREHOUSE_HOST: localhost
+          WAREHOUSE_PORT: "5432"
+        run: uv run pytest -m warehouse
+
+  dags:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+      - name: Install Airflow with official constraints
+        run: |
+          uv venv .venv-airflow
+          uv pip install --python .venv-airflow \
+            "apache-airflow==3.4.1" \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.11.txt"
+          uv pip install --python .venv-airflow --no-deps -e .
+          uv pip install --python .venv-airflow pytest==9.2.0 pyspark==3.5.9 trino==0.341.0 \
+            "psycopg[binary]==3.3.10" boto3==1.44.23
+      - name: DAG integrity tests
+        env:
+          AIRFLOW_HOME: ${{ runner.temp }}/airflow
+          AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+        run: |
+          .venv-airflow/bin/airflow db migrate > /dev/null
+          .venv-airflow/bin/python -m pytest -m airflow tests/test_dags.py
