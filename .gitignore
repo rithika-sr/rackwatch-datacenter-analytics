@@ -14,8 +14,8 @@ dist/
 !.env.example
 
 # Local data and runtime state
-data/
-warehouse/
+/data/
+/warehouse/
 spark-warehouse/
 checkpoints/
 metastore_db/

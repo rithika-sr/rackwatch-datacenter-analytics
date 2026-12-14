@@ -12,6 +12,7 @@ dependencies = [
     "requests==2.34.2",
     "trino==0.341.0",
     "psycopg[binary]==3.3.10",
+    "boto3==1.44.23",
 ]
 
 [dependency-groups]

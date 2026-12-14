@@ -1,0 +1,178 @@
+# Local stack, sized for a laptop with ~10 GB given to Docker.
+name: rackwatch
+
+x-rw-env: &rw-env
+  S3_ENDPOINT: http://minio:9000
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rackwatch}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-rackwatch-secret-key}
+  LAKE_BUCKET: ${LAKE_BUCKET:-rackwatch}
+  WAREHOUSE_HOST: postgres
+  WAREHOUSE_DB: warehouse
+  WAREHOUSE_USER: ${WAREHOUSE_USER:-rackwatch}
+  WAREHOUSE_PASSWORD: ${WAREHOUSE_PASSWORD:-rackwatch}
+  TRINO_HOST: trino
+  TRINO_PORT: "8080"
+  DOWNLOADS_DIR: /opt/rackwatch/data/downloads
+  ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+  SPARK_DRIVER_MEMORY: 2g
+  PYTHONPATH: /opt/rackwatch/src
+
+x-airflow: &airflow
+  image: rackwatch-runtime:latest
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  environment:
+    <<: *rw-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: "2"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.api_fastapi.auth.managers.simple.simple_auth_manager.SimpleAuthManager
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-local-dev-only-jwt-secret}
+    AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "30"
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./src:/opt/rackwatch/src
+    - ./data:/opt/rackwatch/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_wal_size=2GB"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 20
+    mem_limit: 1536m
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-rackwatch}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-rackwatch-secret-key}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      retries: 20
+    mem_limit: 512m
+
+  minio-init:
+    image: pgsty/mc:RELEASE.2026-12-07T07-00-00Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      sh -c "mc alias set local http://minio:9000 $${S3_ACCESS_KEY} $${S3_SECRET_KEY}
+      && mc mb --ignore-existing local/$${LAKE_BUCKET}"
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rackwatch}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rackwatch-secret-key}
+      LAKE_BUCKET: ${LAKE_BUCKET:-rackwatch}
+
+  trino:
+    image: trinodb/trino:484
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *rw-env
+    volumes:
+      - ./docker/trino/etc/catalog:/etc/trino/catalog:ro
+      - ./docker/trino/etc/jvm.config:/etc/trino/jvm.config:ro
+      - ./docker/trino/etc/config.properties:/etc/trino/config.properties:ro
+      - ./docker/trino/etc/node.properties:/etc/trino/node.properties:ro
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "trino --execute 'SELECT 1' >/dev/null 2>&1"]
+      interval: 10s
+      retries: 30
+    restart: unless-stopped
+    # Heap is 1.25 GB (jvm.config); the rest covers metaspace, threads and direct buffers.
+    mem_limit: 2560m
+
+  airflow-init:
+    <<: *airflow
+    command: bash -c "airflow db migrate"
+
+  airflow-apiserver:
+    <<: *airflow
+    command: api-server
+    ports:
+      - "8088:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v2/version"]
+      interval: 15s
+      retries: 20
+    mem_limit: 1g
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    # LocalExecutor runs the PySpark tasks inside this container.
+    mem_limit: 4g
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: dag-processor
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    mem_limit: 768m
+
+  metabase:
+    image: metabase/metabase:v0.65.9.4
+    ports:
+      - "3000:3000"
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_HOST: postgres
+      MB_DB_PORT: "5432"
+      MB_DB_DBNAME: metabase
+      MB_DB_USER: metabase
+      MB_DB_PASS: metabase
+      MB_ANON_TRACKING_ENABLED: "false"
+      MB_CHECK_FOR_UPDATES: "false"
+      JAVA_OPTS: -Xmx1g
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/health | grep -q ok"]
+      interval: 15s
+      retries: 40
+    mem_limit: 1536m
+
+volumes:
+  postgres-data:
+  minio-data:
