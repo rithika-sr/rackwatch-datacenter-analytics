@@ -86,3 +86,9 @@ def test_malformed_lines_never_match_the_incident_format():
     incidents = [line for line in lines if "SHIFT" not in line]
     assert incidents
     assert not any(re.match(SAFETY_PATTERN, line) for line in incidents)
+
+
+def test_empty_maintenance_day_still_has_a_header():
+    files = render_day(snapshot(racks=RACKS[:1]), CFG, "2026-07-01")
+    body = next(v for k, v in files.items() if k.startswith("raw/maintenance/")).decode()
+    assert body.startswith("maintenance_id,rack_id,site,")

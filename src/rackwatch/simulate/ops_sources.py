@@ -287,11 +287,16 @@ def racks_csv_rows(snap: DaySnapshot) -> list[dict]:
     return rows
 
 
-def _csv_bytes(rows: list[dict]) -> bytes:
-    if not rows:
-        return b""
+MAINTENANCE_COLUMNS = [
+    "maintenance_id", "rack_id", "site", "maintenance_type", "scheduled_start", "actual_start",
+    "actual_end", "technician", "outcome", "downtime_minutes",
+]  # fmt: skip
+
+
+def _csv_bytes(rows: list[dict], columns: list[str] | None = None) -> bytes:
+    """CSV with a header row, even when there are no rows (an empty day is still a file)."""
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=list(rows[0]), lineterminator="\n")
+    writer = csv.DictWriter(buf, fieldnames=columns or list(rows[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
     return buf.getvalue().encode()
@@ -309,7 +314,8 @@ def render_day(snap: DaySnapshot, cfg: dict[str, Any], start_date: str) -> dict[
             json.dumps(w, separators=(",", ":")) for w in wos
         ).encode(),
         f"raw/maintenance/dt={dt}/maintenance_{compact}.csv": _csv_bytes(
-            maintenance(snap, day_index, int(cfg["scheduled_maintenance_every_days"]), seed)
+            maintenance(snap, day_index, int(cfg["scheduled_maintenance_every_days"]), seed),
+            MAINTENANCE_COLUMNS,
         ),
         f"raw/safety_logs/dt={dt}/safety_{compact}.log": "\n".join(
             safety_log(
