@@ -1,5 +1,6 @@
 -- One Postgres instance: Airflow metadata, the analytics warehouse, and Metabase's app DB.
-CREATE USER rackwatch WITH PASSWORD 'rackwatch';
+-- CREATEDB lets the warehouse integration tests create a throwaway database.
+CREATE USER rackwatch WITH PASSWORD 'rackwatch' CREATEDB;
 CREATE DATABASE warehouse OWNER rackwatch;
 CREATE USER metabase WITH PASSWORD 'metabase';
 CREATE DATABASE metabase OWNER metabase;
