@@ -74,7 +74,10 @@ backfill: ## Backfill rackwatch_daily for START..END (days run in order) and wai
 	$(AIRFLOW) backfill create --dag-id rackwatch_daily --from-date $(START) --to-date $(END) \
 		--max-active-runs 1 --reprocess-behavior failed
 	@echo "waiting for the backfill (progress: Airflow UI, Dag runs)..."
-	@until [ -z "$$($(AIRFLOW) dags list-runs rackwatch_daily -o plain 2>/dev/null | grep -E 'queued|running')" ]; do sleep 20; done
+	@# on macOS, keep the host awake while waiting: a sleeping laptop freezes the
+	@# VM mid-query, Trino abandons the query and the load-order guard holds later days
+	@(command -v caffeinate >/dev/null && caffeinate -is -w $$$$ &); \
+	until [ -z "$$($(AIRFLOW) dags list-runs rackwatch_daily -o plain 2>/dev/null | grep -E 'queued|running')" ]; do sleep 20; done
 	@$(AIRFLOW) dags list-runs rackwatch_daily -o plain 2>/dev/null | awk 'NR>1 {print $$3}' | sort | uniq -c
 
 day: ## Re-run one day through the DAG: make day DT=YYYY-MM-DD
