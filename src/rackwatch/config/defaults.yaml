@@ -11,7 +11,11 @@ backblaze:
 simulate:
   seed: 7
   preventive_inspection_rate: 0.0005   # share of drives with an inspection work order per day
-  firmware_campaign_days: [5, 19]      # day offsets (from start_date) when a model gets new firmware
+  # Firmware campaigns: starting `start_day` days after start_date, every drive of `model`
+  # gets a firmware_update work order, rolled out over `rollout_days` days.
+  firmware_campaigns:
+    - {start_day: 5, model: "TOSHIBA MG08ACA16TEY", rollout_days: 3}
+    - {start_day: 19, model: "WDC WUH721816ALE6L0", rollout_days: 3}
   safety_incidents_per_site_day: 0.4
   malformed_log_rate: 0.03             # share of safety log lines with a broken format
   scheduled_maintenance_every_days: 30
