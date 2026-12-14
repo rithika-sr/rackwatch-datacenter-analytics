@@ -16,6 +16,9 @@ x-rw-env: &rw-env
   ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
   SPARK_DRIVER_MEMORY: 2g
   PYTHONPATH: /opt/rackwatch/src
+  MB_URL: http://metabase:3000
+  MB_ADMIN_EMAIL: ${MB_ADMIN_EMAIL:-ops-admin@rackwatch.local}
+  MB_ADMIN_PASSWORD: ${MB_ADMIN_PASSWORD:-change-me-local-only-1}
 
 x-airflow: &airflow
   image: rackwatch-runtime:latest
