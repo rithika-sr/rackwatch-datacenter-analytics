@@ -38,6 +38,10 @@ src = ["src", "tests", "dags", "scripts"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "W"]
 
+[tool.ruff.lint.per-file-ignores]
+# Test fixtures are clearer as literal one-line records.
+"tests/*" = ["E501"]
+
 [tool.black]
 line-length = 100
 target-version = ["py311"]
