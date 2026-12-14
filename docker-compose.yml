@@ -174,7 +174,8 @@ services:
       test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/health | grep -q ok"]
       interval: 15s
       retries: 40
-    mem_limit: 1536m
+    # 1 GB heap plus metaspace and query buffers; 1.5 GB ran at the limit.
+    mem_limit: 2g
 
 volumes:
   postgres-data:
