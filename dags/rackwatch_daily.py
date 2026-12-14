@@ -76,11 +76,11 @@ with DAG(
 
     # Quality gates never retry: a data problem does not fix itself on a second look.
     @task(retries=0)
-    def dq_gate(dt: str, run_id: str) -> int:
+    def dq_gate(dt: str, dag_run_id: str) -> int:
         """Block the load when a data quality check with severity 'error' fails."""
         from rackwatch.quality.gate import enforce
 
-        return len(enforce(dt, run_id))
+        return len(enforce(dt, dag_run_id))
 
     stage = BashOperator(
         task_id="stage_warehouse",
