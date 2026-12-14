@@ -62,15 +62,17 @@ EQUIPMENT_HEALTH = [
     Card(
         "Annualized failure rate by manufacturer, last 30 days (%)",
         "SELECT manufacturer, round(100.0 * 365 * sum(failures) / sum(drive_count), 2) AS afr_pct, "
-        "round(avg(drive_count)) AS avg_drives FROM mart.equipment_health_daily "
-        f"WHERE full_date > {LATEST} - 30 GROUP BY 1 HAVING avg(drive_count) > 500 ORDER BY 2 DESC",
+        "round(sum(drive_count)::numeric / count(DISTINCT full_date)) AS avg_drives "
+        f"FROM mart.equipment_health_daily WHERE full_date > {LATEST} - 30 GROUP BY 1 "
+        "HAVING sum(drive_count) / count(DISTINCT full_date) > 500 ORDER BY 2 DESC",
         "row", (3, 14, 10, 7),
         _line("manufacturer", "afr_pct"),
     ),
     Card(
         "Models with the highest failure rate (30 days, >= 1,000 drives)",
         "WITH m AS (SELECT model, manufacturer, sum(failures) AS failures, "
-        "sum(drive_count) AS drive_days, round(avg(drive_count)) AS drives, "
+        "sum(drive_count) AS drive_days, "
+        "round(sum(drive_count)::numeric / count(DISTINCT full_date)) AS drives, "
         "round(avg(avg_temperature_c), 1) AS avg_temp_c, "
         "round(avg(avg_power_on_years), 1) AS age_years "
         f"FROM mart.equipment_health_daily WHERE full_date > {LATEST} - 30 GROUP BY 1, 2) "
@@ -81,7 +83,7 @@ EQUIPMENT_HEALTH = [
     ),
     Card(
         "Firmware campaign rollout (drives per version)",
-        "SELECT full_date, model || ' ' || firmware_version AS version, drives "
+        "SELECT full_date, split_part(model, ' ', 1) || ' ' || firmware_version AS version, drives "
         "FROM mart.firmware_mix_daily WHERE model IN "
         "(SELECT model FROM mart.firmware_mix_daily GROUP BY model "
         "HAVING count(DISTINCT firmware_version) > 1) ORDER BY 1",
